@@ -20,7 +20,8 @@ Team: G. Sai Santosh Preetam, Charles Issac, Deepshika, Balasudhan R, Y. Gopi �
 | `reports/ClimatePred_AI_Technical_Report.pdf` | Technical report (also `.docx`) |
 | `reports/model_comparison.csv`, `classification_comparison.csv` | Actual evaluation results |
 | `reports/figures/` | All 15 figures |
-| `live.py` | Live prediction from recent Open-Meteo observations, with NASA POWER as a backup |
+| `live.py` | Live prediction from recent Open-Meteo observations, with NASA POWER as a backup (see below) |
+| `tests/` | Tests for the live prediction: `python -m pytest` |
 | `ghg.py` | Charts for the Climate Science tab. CH₄ and N₂O are read from NOAA when the app starts |
 | `pipeline.py` | Same code as the notebook, as a plain script |
 
@@ -30,6 +31,11 @@ pip install -r requirements.txt
 python app.py            # opens http://127.0.0.1:7860
 python app.py --share    # public link
 ```
+
+## How the live prediction gets its data
+1. **The visitor's browser asks Open-Meteo.** Open-Meteo limits requests per IP address, and a free host shares its address with many other apps, so asking from the server was often refused (HTTP 429).
+2. **If the browser cannot, the server asks Open-Meteo** and keeps the answer for one hour.
+3. **If that also fails, the server asks NASA POWER.** NASA publishes a few days late, so the page then says clearly that the result is not a forecast for tomorrow. NASA does not publish recent cloud cover, so it is estimated from sunshine, humidity, daily temperature range, season and place. On the test period this changes the mean error only from 1.002 °C to 1.004 °C.
 
 ## Re-run everything (optional, ~3 min)
 Open `ClimatePred_AI.ipynb` in Colab / Jupyter and *Run all*. It downloads the data from NASA POWER if `data/raw/` is missing, so the whole pipeline is reproducible from scratch (seed 42).

@@ -3,3 +3,4 @@ __pycache__/
 .ipynb_checkpoints/
 data/processed/export_filtered.csv
 data/processed/scenario_history.csv
+.pytest_cache/

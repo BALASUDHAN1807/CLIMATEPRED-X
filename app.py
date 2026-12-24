@@ -27,6 +27,7 @@ reg = joblib.load(P("models/xgb_tmax_next_day.joblib"))
 clf = joblib.load(P("models/heat_risk_classifier.joblib"))
 data = pd.read_csv(P("data/processed/climatepred_features.csv"), parse_dates=["date"])
 explainer = shap.TreeExplainer(reg)
+CLOUD_MODEL = live.fit_cloud_model(data)          # only used when NASA POWER has not published recent cloud data
 RISK = ["Normal", "Elevated", "Extreme"]
 CITIES = sorted(data.city.unique())
 fmin, fmax = data[FEATURES].min(), data[FEATURES].max()
@@ -127,34 +128,55 @@ def predict(city, date, solar_pct, cloud_add, rh_add, wind_add, history):
 
 
 # ----------------------------------------------------------------------------- live prediction (real-time data)
-def live_run(city):
+# Runs in the visitor's browser: Open-Meteo limits requests per IP address, and a free host shares its address with other apps.
+BROWSER_FETCH = """async (city, _unused) => {
+  const url = (%s)[city];
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 12000);
+  try {
+    const r = await fetch(url, {signal: stop.signal});
+    return [city, r.ok ? await r.text() : ""];
+  } catch (e) {
+    return [city, ""];
+  } finally { clearTimeout(timer); }
+}""" % json.dumps({c: live.open_meteo_url(*xy) for c, xy in live.CITIES.items()})
+
+def live_run(city, browser_json=""):
     try:
-        res = live.live_predict(city, reg, clf, FEATURES, RISK, explainer)
+        res = live.live_predict(city, reg, clf, FEATURES, RISK, explainer, browser_json=browser_json, cloud_model=CLOUD_MODEL)
     except Exception as e:
         import traceback, logging; logging.getLogger("climatepred").error("live_run failed: %s", traceback.format_exc())
         return (f"⚠️ Live data could not be fetched right now ({type(e).__name__}: {e}). The historical prediction tab still works. "
-                "Both Open-Meteo and NASA POWER were tried; please retry in a minute."), None, None
+                "Please retry in a minute."), None, None
     om = res["open_meteo_value_for_that_day"]
     rows = [("Latest complete observation day", f"**{res['latest_observation_day']}**"),
             ("Prediction for", f"**{res['prediction_for']}**"),
             ("**Predicted maximum temperature**", f"**{res['predicted_tmax']} °C**"),
             ("Heat-risk class", f"**{res['heat_risk']}**")]
     if om is not None:
-        rows.append(("Open-Meteo's own value for that day (forecast/observed)", f"{om:.1f} °C"))
+        rows.append((f"{res['provider']}'s own value for that day", f"{om:.1f} °C"))
     rows += [("Days of real observations fetched", str(res["fetched_days"])),
              ("Fetched at", f"{pd.Timestamp.now(tz='Asia/Kolkata'):%Y-%m-%d %H:%M} IST")]
     table = "| | |\n|---|---|\n" + "\n".join(f"| {a} | {b} |" for a, b in rows)
     inputs = ", ".join(f"{k} {v}" for k, v in res["today_inputs"].items())
     drivers = ", ".join(f"{k} {v:+.2f}" for k, v in res["drivers"].items())
-    md = (f"## {city} — live\n{table}\n\n**Inputs observed on the latest day:** {inputs}\n\n**Top SHAP drivers (°C):** {drivers}\n\n"
-          f"*Source: {res['source']}. The model was trained on NASA POWER; Open-Meteo is a different data product (ERA5/ICON), so units were converted "
-          "(wind 10 m → 2 m, hPa → kPa, W/m² → MJ/m²/day) and small systematic differences are possible. Research output, not an official IMD forecast.*")
+    notes = ""
+    if res["days_behind"] > 0:
+        notes += (f"⚠️ **This is not a forecast for tomorrow.** NASA POWER publishes a few days late, so the newest day it can predict is "
+                  f"{res['prediction_for']}.\n\n")
+    if res["cloud_estimated"]:
+        notes += ("ℹ️ NASA has not published cloud cover for these days yet, so it was estimated from sunshine, humidity and season.\n\n")
+    units = ("The model was trained on NASA POWER; Open-Meteo is a different data product (ERA5/ICON), so units were converted "
+             "(wind 10 m → 2 m, hPa → kPa, W/m² → MJ/m²/day) and small systematic differences are possible. " if res["provider"] == "Open-Meteo"
+             else "This is the same data product the model was trained on. ")
+    md = (f"## {city} — live\n{notes}{table}\n\n**Inputs observed on the latest day:** {inputs}\n\n**Top SHAP drivers (°C):** {drivers}\n\n"
+          f"*Source: {res['source']}. {units}Research output, not an official IMD forecast.*")
     r = res["recent"]
     fig, ax = plt.subplots(figsize=(7, 3.6))
-    ax.plot(r.date, r.T2M_MAX, marker=".", color="#444", label="observed Tmax (Open-Meteo, last 30 days)")
+    ax.plot(r.date, r.T2M_MAX, marker=".", color="#444", label=f"observed Tmax ({res['provider']}, last 30 days)")
     ax.scatter([pd.Timestamp(res["prediction_for"])], [res["predicted_tmax"]], color="red", s=70, zorder=5, label="CLIMATEPRED prediction")
     if om is not None:
-        ax.scatter([pd.Timestamp(res["prediction_for"])], [om], facecolors="none", edgecolors="green", s=90, zorder=5, label="Open-Meteo value")
+        ax.scatter([pd.Timestamp(res["prediction_for"])], [om], facecolors="none", edgecolors="green", s=90, zorder=5, label=f"{res['provider']} value")
     ax.legend(fontsize=8); ax.set_ylabel("°C"); ax.set_title(f"{city}: recent observations and next-day prediction"); ax.tick_params(axis="x", rotation=30); plt.tight_layout()
     d = pd.Series(res["drivers"])
     fig2, ax2 = plt.subplots(figsize=(6, 3.4))
@@ -376,7 +398,8 @@ with gr.Blocks(title="CLIMATEPRED AI", theme=gr.themes.Soft(primary_hue="orange"
             lv_md = gr.Markdown("*Click the button to fetch live data.*")
             with gr.Row():
                 lv_f1 = gr.Image(label="Recent observations and prediction"); lv_f2 = gr.Image(label="SHAP drivers")
-            lv_btn.click(live_run, lv_city, [lv_md, lv_f1, lv_f2])
+            lv_raw = gr.Textbox(visible=False)
+            lv_btn.click(live_run, [lv_city, lv_raw], [lv_md, lv_f1, lv_f2], js=BROWSER_FETCH)
 
         with gr.Tab("03 · Historical Prediction & Simulator"):
             gr.Markdown(f"Choose a city and the date of **today's observations**; the model predicts the **next day's maximum temperature**, its heat-risk class, and explains the prediction. "
