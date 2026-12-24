@@ -1,42 +1,46 @@
-"""Greenhouse-gas and global temperature-anomaly context module (NOAA GML + NASA GISTEMP public data).
-Loaded by app.py; degrades gracefully if the data files are absent."""
-import os, io
+"""Greenhouse-gas and global temperature context (NOAA GML + NASA GISTEMP public data), shown by app.py.
+
+CO2 and temperature ship in data/external. CH4 and N2O are read from NOAA when the app starts.
+A series that cannot be loaded is left out, so the page never shows an empty chart."""
+import io, logging, os, urllib.request
 import numpy as np, pandas as pd
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-EXT = os.path.join(HERE, "data", "external")
+log = logging.getLogger("climatepred.ghg")
+EXT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "external")
+NOAA = "https://gml.noaa.gov/webdata/ccgg/trends/{gas}/{file}"
 
-def _noaa(name):
-    path = os.path.join(EXT, name)
-    if not os.path.exists(path): return None
-    lines = [l for l in open(path, encoding="utf-8", errors="ignore") if not l.startswith("#")]
-    df = pd.read_csv(io.StringIO("".join(lines)))
+def _read(text, value):
+    df = pd.read_csv(io.StringIO(text), comment="#", skipinitialspace=True)
     df.columns = [c.strip() for c in df.columns]
-    return df[["year", "mean"]].astype(float)
+    return df[["year", value]].astype(float).dropna()
 
-def _gistemp():
-    path = os.path.join(EXT, "GLB.Ts+dSST.csv")
-    if not os.path.exists(path): return None
-    lines = open(path, encoding="utf-8", errors="ignore").readlines()
-    start = next(i for i, l in enumerate(lines) if l.startswith("Year"))
-    df = pd.read_csv(io.StringIO("".join(lines[start:])), na_values=["***", "****"])
-    df = df[["Year", "J-D"]].rename(columns={"Year": "year", "J-D": "anomaly"})
-    df["year"] = df.year.astype(int); df["anomaly"] = pd.to_numeric(df.anomaly, errors="coerce")
-    return df.dropna()
+def _file(name, value):
+    with open(os.path.join(EXT, name), encoding="utf-8") as f: return _read(f.read(), value)
+
+def _noaa(gas):
+    file = f"{gas}_annmean_gl.csv"
+    try:
+        if os.path.exists(os.path.join(EXT, file)): return _file(file, "mean")
+        with urllib.request.urlopen(NOAA.format(gas=gas, file=file), timeout=8) as r: return _read(r.read().decode(), "mean")
+    except Exception as e:
+        log.warning("%s series not loaded: %s", gas, e)
+        return None
 
 def load():
-    return {"co2": _noaa("co2_annmean_mlo.csv"), "ch4": _noaa("ch4_annmean_gl.csv"),
-            "n2o": _noaa("n2o_annmean_gl.csv"), "temp": _gistemp()}
+    return {"co2": _file("co2_annmean_mlo.csv", "mean"), "ch4": _noaa("ch4"), "n2o": _noaa("n2o"),
+            "temp": _file("gistemp_annual.csv", "anomaly")}
 
 def figure(d):
     series = [(d["co2"], "CO₂ — Mauna Loa annual mean (ppm)", "#C0504D"), (d["ch4"], "CH₄ — global annual mean (ppb)", "#4F81BD"),
               (d["n2o"], "N₂O — global annual mean (ppb)", "#9BBB59"), (d["temp"], "Global temperature anomaly vs 1951–80 (°C) — NASA GISTEMP v4", "#F79646")]
-    fig, axes = plt.subplots(2, 2, figsize=(13, 7.5))
+    series = [s for s in series if s[0] is not None]
+    rows = (len(series) + 1) // 2
+    fig, axes = plt.subplots(rows, 2, figsize=(13, 3.8 * rows), squeeze=False)
+    for ax in axes.ravel()[len(series):]: ax.set_visible(False)
     for ax, (df, title, col) in zip(axes.ravel(), series):
         ax.set_title(title, fontsize=10)
-        if df is None: ax.text(0.5, 0.5, "data file not available", ha="center", transform=ax.transAxes); continue
         y = "mean" if "mean" in df.columns else "anomaly"
         ax.plot(df.year, df[y], color=col, lw=1.6)
         if y == "anomaly": ax.axhline(0, color="k", lw=.6); ax.fill_between(df.year, 0, df[y], where=df[y] > 0, color=col, alpha=.25)
@@ -46,15 +50,13 @@ def summary(d):
     out = []
     for key, label, unit in [("co2", "CO₂", "ppm"), ("ch4", "CH₄", "ppb"), ("n2o", "N₂O", "ppb")]:
         df = d[key]
-        if df is None: out.append(f"- {label}: file not available"); continue
+        if df is None: continue
         first, last = df.iloc[0], df.iloc[-1]
         out.append(f"- **{label}**: {first['mean']:.1f} {unit} in {int(first.year)} → **{last['mean']:.1f} {unit} in {int(last.year)}** (+{100*(last['mean']/first['mean']-1):.0f} %)")
     t = d["temp"]
     if t is not None:
         last = t.iloc[-1]; dec = t[t.year >= 2015].anomaly.mean()
         out.append(f"- **Global temperature anomaly** (NASA GISTEMP, vs 1951–1980): **{last.anomaly:+.2f} °C in {int(last.year)}**; 2015–{int(last.year)} average {dec:+.2f} °C")
-    else:
-        out.append("- Global temperature anomaly: file not available")
     return "\n".join(out)
 
 def correlation(d):

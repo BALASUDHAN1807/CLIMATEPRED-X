@@ -346,7 +346,7 @@ Reanalysis (~50 km grid) is not station data and smooths neighbourhood-scale hea
 5. IPCC (2021). AR6 WG I, Ch. 11 — Weather and Climate Extreme Events in a Changing Climate.
 6. India Meteorological Department — heat-wave criteria. https://mausam.imd.gov.in/
 
-**Team:** G. Sai Santosh Preetam (RA2411003012120), Charles Issac (RA2411003012121), Deepshika (RA2411003012122), Balasudhan R (RA2411003012164), Y. Gopi (RA2411003011400) — 21CEO310T Global Warming and Climate Change, SRM IST Kattankulathur.
+**Team:** G. Sai Santosh Preetam, Charles Issac, Deepshika, Balasudhan R, Y. Gopi — 21CEO310T Global Warming and Climate Change, SRM IST Kattankulathur.
 """
 
 # ----------------------------------------------------------------------------- UI
@@ -501,7 +501,7 @@ The simulator (sliders in the *Historical Prediction & Simulator* tab) takes a r
             gr.Markdown("## Historical greenhouse-gas concentrations and global temperature (public data)")
             _g = ghg.load()
             gr.Markdown(ghg.summary(_g))
-            gr.Image(fig_to_img(ghg.figure(_g)), label="CO₂, CH₄, N₂O concentrations and NASA GISTEMP global anomaly")
+            gr.Image(fig_to_img(ghg.figure(_g)), label="Greenhouse-gas concentrations and NASA GISTEMP global anomaly")
             _cf, _r = ghg.correlation(_g)
             if _cf is not None:
                 gr.Image(fig_to_img(_cf), label=f"CO₂ vs global temperature anomaly (Pearson r = {_r}) — a strong statistical relationship consistent with radiative-forcing physics; correlation alone is not the proof, the physics is")

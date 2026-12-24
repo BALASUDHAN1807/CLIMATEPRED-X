@@ -2,7 +2,7 @@
 An Explainable Machine Learning Framework for Urban Heat Prediction, Climate Trend Analysis and Climate Risk Intelligence
 
 **21CEO310T – Global Warming and Climate Change · LLT / CLA-2 working model**
-Team: G. Sai Santosh Preetam (RA2411003012120), Charles Issac (RA2411003012121), Deepshika (RA2411003012122), Balasudhan R (RA2411003012164), Y. Gopi (RA2411003011400) — SRM IST, Kattankulathur
+Team: G. Sai Santosh Preetam, Charles Issac, Deepshika, Balasudhan R, Y. Gopi — SRM IST, Kattankulathur
 
 ## Links
 - 🌐 **Live app:** https://climatepred-ai.onrender.com (free tier — first load after idle takes ~1 min)
@@ -12,13 +12,16 @@ Team: G. Sai Santosh Preetam (RA2411003012120), Charles Issac (RA2411003012121),
 | Path | What it is |
 |---|---|
 | `ClimatePred_AI.ipynb` | Complete, **already executed** notebook (data → EDA → features → 6 regressors → metrics → heat-risk classifiers → SHAP → simulator → Gradio UI) |
-| `app.py` | Web application (10 sections: overview, prediction, dataset explorer, EDA, model lab, evaluation, SHAP, simulator, climate science, documentation) — loads saved models, no training needed |
+| `app.py` | Web application (11 tabs: overview, live prediction, historical prediction and simulator, dataset explorer, EDA, model lab, evaluation, SHAP, simulator, climate science, documentation) — loads saved models, no training needed |
 | `data/raw/*.csv` | Real NASA POWER daily data, 6 Tamil Nadu cities, 2015-01-01 → 2025-10-31 |
+| `data/external/*.csv` | CO₂ (NOAA) and global temperature (NASA GISTEMP) series for the Climate Science tab |
 | `data/processed/climatepred_features.csv` | Engineered modelling table |
 | `models/` | Trained XGBoost regressor, Random Forest, heat-risk classifier, metadata |
 | `reports/ClimatePred_AI_Technical_Report.pdf` | Technical report (also `.docx`) |
 | `reports/model_comparison.csv`, `classification_comparison.csv` | Actual evaluation results |
 | `reports/figures/` | All 15 figures |
+| `live.py` | Live prediction from recent Open-Meteo observations, with NASA POWER as a backup |
+| `ghg.py` | Charts for the Climate Science tab. CH₄ and N₂O are read from NOAA when the app starts |
 | `pipeline.py` | Same code as the notebook, as a plain script |
 
 ## Run the demo (no training)
